@@ -36,27 +36,31 @@ class DuffelClient
         return $response->json('data.offers') ?? [];
     }
 
-    public function bookOrder(string $offerId, array $passengers, string $currency, string $amount, ?string $idempotencyKey = null): array
+    public function bookOrder(string $offerId, array $passengers, string $currency, string $amount, ?string $idempotencyKey = null, array $services = []): array
     {
         $headers = $this->headers();
         if ($idempotencyKey !== null) {
             $headers['Idempotency-Key'] = $idempotencyKey;
         }
 
+        $orderData = [
+            'type' => 'instant',
+            'selected_offers' => [$offerId],
+            'passengers' => $passengers,
+            'payments' => [
+                ['type' => 'balance', 'currency' => $currency, 'amount' => $amount],
+            ],
+        ];
+
+        if (!empty($services)) {
+            $orderData['services'] = $services;
+        }
+
         try {
             $response = Http::withHeaders($headers)
                 ->baseUrl($this->baseUrl())
                 ->timeout(45)
-                ->post('/air/orders', [
-                    'data' => [
-                        'type' => 'instant',
-                        'selected_offers' => [$offerId],
-                        'passengers' => $passengers,
-                        'payments' => [
-                            ['type' => 'balance', 'currency' => $currency, 'amount' => $amount],
-                        ],
-                    ],
-                ]);
+                ->post('/air/orders', ['data' => $orderData]);
         } catch (\Illuminate\Http\Client\ConnectionException $e) {
             Log::warning('Duffel book order connection failed', [
                 'offer_id'         => $offerId,
@@ -141,6 +145,54 @@ class DuffelClient
         }
 
         return $confirmResponse->json('data') ?? [];
+    }
+
+    public function getOfferDetails(string $offerId): array
+    {
+        try {
+            $response = Http::withHeaders($this->headers())
+                ->baseUrl($this->baseUrl())
+                ->timeout(15)
+                ->get("/air/offers/{$offerId}", [
+                    'return_available_services' => 'true',
+                ]);
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            Log::warning('Duffel get offer failed', ['offer_id' => $offerId, 'error' => $e->getMessage()]);
+            throw new FlightSearchUnavailableException();
+        }
+
+        if ($response->failed()) {
+            $errorCode = $response->json('errors.0.code') ?? '';
+            if (in_array($errorCode, ['offer_no_longer_available', 'resource_not_found'], true)) {
+                throw new DuffelOfferExpiredException();
+            }
+            Log::warning('Duffel get offer failed', ['status' => $response->status(), 'body' => $response->body()]);
+            throw new FlightSearchUnavailableException();
+        }
+
+        return $response->json('data') ?? [];
+    }
+
+    public function getSeatMaps(string $offerId): array
+    {
+        try {
+            $response = Http::withHeaders($this->headers())
+                ->baseUrl($this->baseUrl())
+                ->timeout(15)
+                ->get('/air/seat_maps', [
+                    'offer_id' => $offerId,
+                ]);
+        } catch (\Illuminate\Http\Client\ConnectionException $e) {
+            Log::warning('Duffel seat map request failed', ['offer_id' => $offerId, 'error' => $e->getMessage()]);
+            return [];
+        }
+
+        if ($response->failed()) {
+            Log::warning('Duffel seat map failed', ['status' => $response->status(), 'body' => $response->body()]);
+            return [];
+        }
+
+        return $response->json('data') ?? [];
     }
 
     public function getAirport(string $iataCode): ?array

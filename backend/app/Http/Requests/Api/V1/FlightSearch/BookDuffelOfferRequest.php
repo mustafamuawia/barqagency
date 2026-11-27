@@ -31,6 +31,10 @@ class BookDuffelOfferRequest extends FormRequest
             'passengers.*.gender' => 'required|in:m,f',
             'passengers.*.duffel_type' => 'nullable|in:adult,child,infant',
 
+            'services' => 'nullable|array',
+            'services.*.id' => 'required_with:services|string',
+            'services.*.quantity' => 'required_with:services|integer|min:1|max:10',
+
             // Identity documents are conditionally required (enforced below via withValidator).
             'passengers.*.identity_documents' => 'nullable|array',
             'passengers.*.identity_documents.*.type' => 'required_with:passengers.*.identity_documents|string',

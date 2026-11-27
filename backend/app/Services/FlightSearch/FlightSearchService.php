@@ -82,10 +82,13 @@ class FlightSearchService
             );
         }
 
+        $outboundStops = max(0, count($outbound['segments'] ?? []) - 1);
+        $inboundStops  = $inbound ? max(0, count($inbound['segments'] ?? []) - 1) : 0;
+
+        $baggageSummary = $this->extractBaggageSummary($outboundSlice);
+
         return [
             'offer_id'            => $offerId,
-            // These values are displayed in the UI only — the server re-reads them from
-            // cache on booking and never accepts client-supplied pricing.
             'duffel_total_amount' => $duffelAmount,
             'duffel_total_currency' => $currency,
             'duffel_passengers'   => array_map(fn ($p) => ['id' => $p['id'], 'type' => $p['type']], $offer['passengers'] ?? []),
@@ -104,10 +107,12 @@ class FlightSearchService
             'total_price_sar'     => round($sarAmount, 2),
             'passengers'          => $passengers,
             'duration_minutes'    => (($outbound['duration_minutes'] ?? 0) + ($inbound['duration_minutes'] ?? 0)) ?: null,
+            'outbound_stops'      => $outboundStops,
+            'inbound_stops'       => $inboundStops,
+            'baggage'             => $baggageSummary,
             'requires_self_transfer' => false,
             'outbound'            => $outbound,
             'inbound'             => $inbound,
-            // Identity document requirements — read from the offer, not from client input.
             'passport_required'   => $passportRequired,
             'supported_doc_types' => $supportedDocTypes,
         ];
@@ -132,17 +137,50 @@ class FlightSearchService
         $carrierCode = $seg['marketing_carrier']['iata_code'] ?? '';
         $flightNum = $seg['marketing_carrier_flight_number'] ?? '';
 
+        // Included baggage from search is piece-based only (type + quantity).
+        // Weight is only available via ancillary services, not in offer search results.
+        $baggages = [];
+        foreach ($seg['passengers'] ?? [] as $pax) {
+            foreach ($pax['baggages'] ?? [] as $bag) {
+                $qty = (int) ($bag['quantity'] ?? 0);
+                if ($qty <= 0) continue;
+                $baggages[] = [
+                    'type'     => $bag['type'] ?? 'checked',
+                    'quantity' => $qty,
+                ];
+            }
+            break;
+        }
+
         return [
             'marketing_carrier_code' => $carrierCode,
             'operating_carrier_name' => $seg['operating_carrier']['name'] ?? $seg['marketing_carrier']['name'] ?? null,
+            'airline_name' => $seg['marketing_carrier']['name'] ?? null,
             'departure_airport' => $seg['origin']['iata_code'] ?? null,
+            'departure_city' => $seg['origin']['city_name'] ?? $seg['origin']['city']['name'] ?? null,
             'arrival_airport' => $seg['destination']['iata_code'] ?? null,
+            'arrival_city' => $seg['destination']['city_name'] ?? $seg['destination']['city']['name'] ?? null,
             'departure_time_local' => $seg['departing_at'] ?? null,
             'arrival_time_local' => $seg['arriving_at'] ?? null,
             'flight_number' => $carrierCode && $flightNum ? $carrierCode . $flightNum : ($flightNum ?: null),
             'aircraft' => $seg['aircraft']['name'] ?? null,
             'duration_minutes' => $this->parseDuration($seg['duration'] ?? ''),
+            'baggages' => $baggages,
         ];
+    }
+
+    private function extractBaggageSummary(array $slice): array
+    {
+        $summary = [];
+        foreach ($slice['segments'][0]['passengers'][0]['baggages'] ?? [] as $bag) {
+            $qty = (int) ($bag['quantity'] ?? 0);
+            if ($qty <= 0) continue;
+            $summary[] = [
+                'type'     => $bag['type'] ?? 'checked',
+                'quantity' => $qty,
+            ];
+        }
+        return $summary;
     }
 
     private function toSar(float $amount, string $currency): float

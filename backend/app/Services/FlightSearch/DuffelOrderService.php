@@ -71,6 +71,19 @@ class DuffelOrderService
         }
 
         // --- 2. Pre-check wallet balance before hitting the external API ---
+        // Include service costs (baggage, seats) in the SAR total for the wallet debit.
+        $serviceSarTotal = 0.0;
+        if (!empty($data['services'])) {
+            $cachedServices = Cache::get('duffel_services:' . $data['offer_id'], []);
+            foreach ($data['services'] as $svc) {
+                $cached = $cachedServices[$svc['id']] ?? null;
+                if ($cached) {
+                    $svcAmount = (float) $cached['amount'] * (($svc['quantity'] ?? 1));
+                    $serviceSarTotal += $this->toSar($svcAmount, strtoupper($cached['currency']));
+                }
+            }
+        }
+        $sarAmount      = $sarAmount + round($serviceSarTotal, 2);
         $commission    = (float) ($this->pointSettingService->current()->agency_commission_amount ?? 0);
         $totalDebit    = round($sarAmount + $commission, 3);
         $wallet = Wallet::where('agency_id', $agencyId)->firstOrFail();
@@ -114,13 +127,36 @@ class DuffelOrderService
 
         // --- 5. Call Duffel (outside transaction — external API) ---
         // Use the CACHED amount/currency, never any value supplied by the client.
+        $selectedServices = array_map(fn ($s) => [
+            'id' => $s['id'],
+            'quantity' => $s['quantity'] ?? 1,
+        ], $data['services'] ?? []);
+
+        // When services (baggage, seats) are selected, the Duffel order total
+        // increases. The payment amount must match the new total exactly.
+        $paymentAmount = $duffelAmount;
+        if (!empty($selectedServices)) {
+            $cachedServices = Cache::get('duffel_services:' . $data['offer_id'], []);
+            $serviceTotal = 0.0;
+            foreach ($selectedServices as $svc) {
+                $cached = $cachedServices[$svc['id']] ?? null;
+                if ($cached && $cached['currency'] === $duffelCurrency) {
+                    $serviceTotal += (float) $cached['amount'] * ($svc['quantity'] ?? 1);
+                }
+            }
+            if ($serviceTotal > 0) {
+                $paymentAmount = number_format((float) $duffelAmount + $serviceTotal, 2, '.', '');
+            }
+        }
+
         try {
             $duffelOrder = $this->duffel->bookOrder(
                 $data['offer_id'],
                 $duffelPassengers,
                 $duffelCurrency,
-                $duffelAmount,
+                $paymentAmount,
                 $idempotencyKey,
+                $selectedServices,
             );
         } catch (DuffelBookingUncertainException $e) {
             // Connection timed out — Duffel may or may not have processed the booking.

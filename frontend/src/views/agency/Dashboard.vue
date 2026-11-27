@@ -56,6 +56,50 @@
         </div>
       </Card>
 
+      <!-- Incomplete Bookings (Drafts) -->
+      <Card v-if="drafts.length > 0" class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm text-slate-900 flex items-center gap-2">
+            <PenLine class="w-4 h-4 text-amber-500" />
+            حجوزات غير مكتملة
+          </h3>
+          <span class="text-[10px] text-slate-400">{{ drafts.length }} مسودة</span>
+        </div>
+        <div class="space-y-2">
+          <div
+            v-for="draft in drafts"
+            :key="draft.uuid"
+            class="flex items-center justify-between gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3"
+          >
+            <div class="min-w-0">
+              <p class="text-xs font-bold text-slate-800 truncate">
+                {{ draft.offer_data?.airline || 'رحلة' }} — {{ draft.offer_data?.origin }} → {{ draft.offer_data?.destination }}
+              </p>
+              <p class="text-[10px] text-slate-500 mt-0.5">
+                الخطوة {{ draft.current_step + 1 }} من 5 · {{ formatDate(draft.updated_at) }}
+                <span v-if="draft.expired" class="text-red-500 font-semibold"> (منتهية)</span>
+              </p>
+            </div>
+            <div class="flex items-center gap-2 shrink-0">
+              <button
+                v-if="!draft.expired"
+                @click="resumeDraft(draft)"
+                class="bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-3 py-1.5 rounded-lg text-[11px] transition"
+              >
+                متابعة
+              </button>
+              <button
+                @click="removeDraft(draft.id)"
+                class="text-slate-400 hover:text-red-500 transition p-1"
+                title="حذف"
+              >
+                <Trash2 class="w-3.5 h-3.5" />
+              </button>
+            </div>
+          </div>
+        </div>
+      </Card>
+
       <!-- Recent Orders -->
       <Card class="space-y-4">
         <div class="flex items-center justify-between">
@@ -89,7 +133,8 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import api from '@/lib/api'
-import { RefreshCw, Wallet, ClipboardList, CreditCard, PlusCircle } from 'lucide-vue-next'
+import { useRouter } from 'vue-router'
+import { RefreshCw, Wallet, ClipboardList, CreditCard, PlusCircle, PenLine, Trash2 } from 'lucide-vue-next'
 import Card from '@/components/Card.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import StatTile from '@/components/StatTile.vue'
@@ -99,8 +144,10 @@ import DataTable from '@/components/DataTable.vue'
 import Button from '@/components/Button.vue'
 import { formatPoints } from '@/utils/points'
 
+const router = useRouter()
 const wallet = ref(null)
 const orders = ref([])
+const drafts = ref([])
 const loading = ref(true)
 
 const activeOrders = computed(() =>
@@ -110,9 +157,14 @@ const activeOrders = computed(() =>
 const loadData = async () => {
   loading.value = true
   try {
-    const [walletRes, ordersRes] = await Promise.all([api.get('/wallets'), api.get('/orders')])
+    const [walletRes, ordersRes, draftsRes] = await Promise.all([
+      api.get('/wallets'),
+      api.get('/orders'),
+      api.get('/booking-drafts'),
+    ])
     wallet.value = walletRes.data
     orders.value = ordersRes.data.data || ordersRes.data
+    drafts.value = draftsRes.data.drafts || []
   } catch (err) {
     console.error('Failed to load dashboard', err)
   } finally {
@@ -121,6 +173,22 @@ const loadData = async () => {
 }
 
 onMounted(loadData)
+
+function resumeDraft(draft) {
+  router.push({
+    path: `/agency/flight-booking/${draft.offer_data?.offer_id || draft.offer_id}`,
+    query: { draft: draft.id },
+  })
+}
+
+async function removeDraft(id) {
+  try {
+    await api.delete(`/booking-drafts/${id}`)
+    drafts.value = drafts.value.filter(d => d.id !== id)
+  } catch {
+    // silent
+  }
+}
 
 const formatDate = (date) => new Date(date).toLocaleDateString('ar-EG')
 

@@ -58,6 +58,19 @@ const routes = [
     meta: { requireRole: 'agency' },
   },
   {
+    path: '/agency/flights',
+    name: 'agency.flights',
+    component: () => import('@/views/FlightResults.vue'),
+    meta: { requireRole: 'agency' },
+  },
+  {
+    path: '/agency/flight-booking/:offerId',
+    name: 'agency.flight-booking',
+    component: () => import('@/views/FlightBooking.vue'),
+    meta: { requireRole: 'agency' },
+    props: true,
+  },
+  {
     path: '/agency',
     component: () => import('@/layouts/AgencyLayout.vue'),
     meta: { requireRole: 'agency' },

@@ -115,6 +115,32 @@
         </div>
       </Card>
 
+      <!-- Incomplete Booking Drafts -->
+      <Card v-if="drafts.length > 0" class="space-y-4">
+        <div class="flex items-center justify-between">
+          <h3 class="font-bold text-sm text-slate-900 flex items-center gap-2">
+            <PenLine class="w-4 h-4 text-amber-500" />
+            حجوزات غير مكتملة
+          </h3>
+          <span class="text-[10px] text-slate-400">{{ drafts.length }} مسودة من الوكالات</span>
+        </div>
+        <DataTable :columns="['الرحلة', 'الوكالة', 'المنشئ', 'الخطوة', 'آخر تعديل', 'الحالة']">
+          <tr v-for="draft in drafts" :key="draft.uuid" class="hover:bg-slate-50 transition">
+            <td class="p-3 text-xs font-bold text-slate-700">
+              {{ draft.offer_data?.origin }} → {{ draft.offer_data?.destination }}
+              <span class="block text-[10px] text-slate-400 font-normal">{{ draft.offer_data?.airline }}</span>
+            </td>
+            <td class="p-3 text-xs text-slate-600">{{ draft.offer_data?.agency_name || '—' }}</td>
+            <td class="p-3 text-xs text-slate-600">{{ draft.creator || '—' }}</td>
+            <td class="p-3 text-xs font-mono text-slate-600">{{ draft.current_step + 1 }} / 5</td>
+            <td class="p-3 text-xs text-slate-500">{{ formatDate(draft.updated_at) }}</td>
+            <td class="p-3">
+              <Badge :color="draft.expired ? 'red' : 'amber'">{{ draft.expired ? 'منتهية' : 'قيد التنفيذ' }}</Badge>
+            </td>
+          </tr>
+        </DataTable>
+      </Card>
+
       <!-- Recent Orders -->
       <Card class="space-y-4">
         <div class="flex items-center justify-between">
@@ -143,7 +169,7 @@
 <script setup>
 import { ref, onMounted } from 'vue'
 import api from '@/lib/api'
-import { RefreshCw, ClipboardList, RotateCcw, Wallet, TrendingUp, Users } from 'lucide-vue-next'
+import { RefreshCw, ClipboardList, RotateCcw, Wallet, TrendingUp, Users, PenLine } from 'lucide-vue-next'
 import PageHeader from '@/components/PageHeader.vue'
 import Card from '@/components/Card.vue'
 import StatTile from '@/components/StatTile.vue'
@@ -157,14 +183,19 @@ const loading = ref(true)
 const stats = ref({ pendingOrders: 0, pendingRefunds: 0, pendingAgencies: 0, pendingTopups: 0, totalBalance: 0 })
 const financials = ref({ totalBookings: 0, totalRefunds: 0 })
 const recentOrders = ref([])
+const drafts = ref([])
 
 const loadData = async () => {
   loading.value = true
   try {
-    const response = await api.get('/admin/dashboard')
-    stats.value = response.data.stats
-    financials.value = response.data.financials
-    recentOrders.value = response.data.recentOrders
+    const [dashRes, draftsRes] = await Promise.all([
+      api.get('/admin/dashboard'),
+      api.get('/booking-drafts'),
+    ])
+    stats.value = dashRes.data.stats
+    financials.value = dashRes.data.financials
+    recentOrders.value = dashRes.data.recentOrders
+    drafts.value = draftsRes.data.drafts || []
   } catch (err) {
     console.error('Failed to load dashboard', err)
   } finally {
@@ -173,6 +204,8 @@ const loadData = async () => {
 }
 
 onMounted(loadData)
+
+const formatDate = (date) => new Date(date).toLocaleDateString('ar-EG')
 
 const statusColor = (status) => {
   const colors = {

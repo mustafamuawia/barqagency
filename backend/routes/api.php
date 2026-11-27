@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Admin\UserController;
 use App\Http\Controllers\Api\V1\Agency\AgencyController;
 use App\Http\Controllers\Api\V1\Auth\LoginController;
 use App\Http\Controllers\Api\V1\Auth\PasswordResetController;
+use App\Http\Controllers\Api\V1\FlightSearch\BookingDraftController;
 use App\Http\Controllers\Api\V1\FlightSearch\DuffelBookingController;
 use App\Http\Controllers\Api\V1\FlightSearch\FlightSearchController;
 use App\Http\Controllers\Api\V1\Order\OrderController;
@@ -38,11 +39,18 @@ Route::prefix('v1')->group(function () {
         Route::put('/profile/password', [\App\Http\Controllers\Api\V1\Auth\ProfileController::class, 'updatePassword']);
 
         // Duffel booking & cancellation
+        Route::get('/duffel/offers/{offerId}/details', [DuffelBookingController::class, 'offerDetails'])->middleware(['role:agency', 'agency.active']);
         Route::post('/duffel/book', [DuffelBookingController::class, 'book'])->middleware(['role:agency', 'agency.active']);
         Route::get('/duffel/booking-attempts/{uuid}', [DuffelBookingController::class, 'bookingAttemptStatus'])->middleware(['role:agency', 'agency.active']);
         Route::get('/duffel/orders/{order}/ticket', [DuffelBookingController::class, 'ticket']);
         Route::get('/duffel/orders/{order}/ticket/pdf', [DuffelBookingController::class, 'ticketPdf']);
         Route::post('/duffel/orders/{order}/cancel', [DuffelBookingController::class, 'cancel'])->middleware(['role:agency', 'agency.active']);
+
+        // Booking drafts (agency + admin read access)
+        Route::get('/booking-drafts', [BookingDraftController::class, 'index']);
+        Route::get('/booking-drafts/{draft}', [BookingDraftController::class, 'show']);
+        Route::post('/booking-drafts', [BookingDraftController::class, 'store'])->middleware(['role:agency', 'agency.active']);
+        Route::delete('/booking-drafts/{draft}', [BookingDraftController::class, 'destroy']);
 
         // Orders
         Route::get('/orders', [OrderController::class, 'index']);
